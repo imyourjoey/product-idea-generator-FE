@@ -1,11 +1,9 @@
-// Groq calls. The Laravel version made nine separate calls per idea; this asks for every
-// field at once as JSON, then checks and cleans what comes back.
-
-const GROQ_URL = "https://api.groq.com/openai/v1/chat/completions";
+// Workers AI calls. The Laravel version made nine separate Groq calls per idea; this asks for
+// every field at once as JSON, then checks and cleans what comes back.
 
 export class AiError extends Error {}
 
-export type AiEnv = { GROQ_API_KEY?: string; GROQ_MODEL?: string; AI_MOCK?: string };
+export type AiEnv = { AI?: Ai; AI_MODEL?: string; AI_MOCK?: string };
 
 export type IdeaInput = {
   category: string;
@@ -26,30 +24,70 @@ export type Idea = {
   description: string;
 };
 
-async function groq(env: AiEnv, messages: { role: string; content: string }[], json: boolean): Promise<string> {
-  if (!env.GROQ_API_KEY) throw new AiError("The AI service isn't set up yet (no Groq API key).");
-  const res = await fetch(GROQ_URL, {
-    method: "POST",
-    headers: { Authorization: `Bearer ${env.GROQ_API_KEY}`, "Content-Type": "application/json" },
-    body: JSON.stringify({
-      model: env.GROQ_MODEL || "llama-3.1-8b-instant",
-      messages,
-      temperature: 0.8,
-      ...(json ? { response_format: { type: "json_object" } } : {}),
-    }),
-  });
-  if (!res.ok) {
-    console.error("Groq error", res.status, await res.text());
+const DEFAULT_MODEL = "@cf/google/gemma-4-26b-a4b-it";
+
+type Message = { role: "system" | "user"; content: string };
+
+const IDEA_SCHEMA = {
+  type: "object",
+  properties: {
+    productName: { type: "string" },
+    shortDescription: { type: "string" },
+    targetMarket: { type: "string" },
+    uniqueSellingPoint: { type: "string" },
+    estimatedCost: { type: "number" },
+    estimatedSellingPrice: { type: "number" },
+    estimatedUnitsSoldPerMonth: { type: "number" },
+    description: { type: "string" },
+    summary: { type: "string" },
+  },
+  required: [
+    "productName",
+    "shortDescription",
+    "targetMarket",
+    "uniqueSellingPoint",
+    "estimatedCost",
+    "estimatedSellingPrice",
+    "estimatedUnitsSoldPerMonth",
+    "description",
+    "summary",
+  ],
+};
+
+/** Runs the chat model. Returns the parsed object in JSON mode, otherwise the text answer. */
+async function runModel(env: AiEnv, messages: Message[], json: boolean): Promise<unknown> {
+  if (!env.AI) throw new AiError("The AI service isn't set up yet.");
+  let result: { response?: unknown; choices?: { message?: { content?: unknown } }[] };
+  try {
+    // The model ID comes from config, so the typed model list can't check it here.
+    result = (await (env.AI.run as (model: string, input: object) => Promise<unknown>)(
+      env.AI_MODEL || DEFAULT_MODEL,
+      {
+        messages,
+        temperature: 0.8,
+        max_tokens: json ? 1200 : 400,
+        // Skip the model's hidden reasoning step: it adds ~25s and isn't needed here.
+        chat_template_kwargs: { enable_thinking: false },
+        ...(json
+          ? { response_format: { type: "json_schema", json_schema: { name: "product_idea", strict: true, schema: IDEA_SCHEMA } } }
+          : {}),
+      },
+    )) as { response?: unknown; choices?: { message?: { content?: unknown } }[] };
+  } catch (err) {
+    console.error("Workers AI error", err);
+    const busy = /capacity|rate|limit|429|3040|neurons/i.test(String(err));
     throw new AiError(
-      res.status === 429
+      busy
         ? "The AI service is busy right now. Please try again in a minute."
         : "The AI service didn't respond. Please try again.",
     );
   }
-  const data = await res.json<{ choices?: { message?: { content?: string } }[] }>();
-  const content = data.choices?.[0]?.message?.content;
-  if (!content) throw new AiError("The AI service returned an empty answer. Please try again.");
-  return content;
+  // Older models reply with { response }, newer ones in the OpenAI shape with { choices }.
+  const response = result?.response ?? result?.choices?.[0]?.message?.content;
+  if (response === undefined || response === null || response === "") {
+    throw new AiError("The AI service returned an empty answer. Please try again.");
+  }
+  return response;
 }
 
 function text(value: unknown, max: number): string {
@@ -121,10 +159,10 @@ export async function generateIdea(env: AiEnv, input: IdeaInput): Promise<Idea> 
       estimatedCost: 8.5,
       estimatedSellingPrice: 29.99,
       estimatedUnitsSoldPerMonth: 1200,
-      description: "A mock description used for local testing without a Groq key.",
+      description: "A mock description used for local testing without calling the model.",
     });
   }
-  const content = await groq(
+  const response = await runModel(
     env,
     [
       { role: "system", content: IDEA_SYSTEM },
@@ -132,11 +170,14 @@ export async function generateIdea(env: AiEnv, input: IdeaInput): Promise<Idea> 
     ],
     true,
   );
-  let raw: unknown;
-  try {
-    raw = JSON.parse(content);
-  } catch {
-    throw new AiError("The AI service returned an unreadable answer. Please try again.");
+  // JSON mode usually returns a parsed object, but may return the JSON as a string.
+  let raw: unknown = response;
+  if (typeof response === "string") {
+    try {
+      raw = JSON.parse(response.slice(response.indexOf("{"), response.lastIndexOf("}") + 1));
+    } catch {
+      throw new AiError("The AI service returned an unreadable answer. Please try again.");
+    }
   }
   if (!raw || typeof raw !== "object") throw new AiError("The AI service returned an unreadable answer. Please try again.");
   return cleanIdea(raw as Record<string, unknown>);
@@ -169,7 +210,7 @@ export async function askAboutIdea(env: AiEnv, idea: IdeaRow, question: string):
     `Feasibility score (out of 10): ${idea.feasibility_score}`,
     `Description: ${idea.description}`,
   ].join("\n");
-  const answer = await groq(
+  const answer = await runModel(
     env,
     [
       {
@@ -181,5 +222,5 @@ export async function askAboutIdea(env: AiEnv, idea: IdeaRow, question: string):
     ],
     false,
   );
-  return answer.trim().slice(0, 3000);
+  return String(answer).trim().slice(0, 3000);
 }

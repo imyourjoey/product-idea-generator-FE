@@ -24,7 +24,7 @@ replacing the Laravel backend. Built and tested locally first; no deploy until a
 | `POST /api/brands` | Brand plus optional products, in one batch. |
 | `GET /api/products?brand_id=` | Brand and its products (only if the user owns the brand). |
 | `PUT /api/products/:id` | Edit name and description (owner only). |
-| `POST /api/prompt` | Generate an idea. **One Groq call returning JSON** instead of nine. |
+| `POST /api/prompt` | Generate an idea. **One Workers AI call returning JSON** instead of nine. |
 | `POST /api/ask-ai` | Question about a saved idea (owner only); the answer is logged. |
 | `GET /api/generated-product-ideas` | The user's idea history with brand names. |
 | `GET /api/generated-product-ideas/:id/ai-message-logs` | Questions asked about one idea (owner only). |
@@ -37,8 +37,8 @@ Routes Laravel had but the site never calls are left out.
   other users' brands, products and question logs by ID.
 - Passwords: PBKDF2-SHA256 with a random salt (Web Crypto). Tokens: random 32 bytes; only
   their SHA-256 hash is stored. Tokens expire after 30 days.
-- Daily limits per account: 20 ideas and 50 questions, so strangers can't drain the Groq quota.
-- Groq's numbers are checked and cleaned (selling price is always above cost).
+- Daily limits per account: 20 ideas and 50 questions, so strangers can't drain the Workers AI allowance.
+- The model's numbers are checked and cleaned (selling price is always above cost).
 - The site signs you out and sends you to the login page if your token is no longer valid.
 - The Pollinations image URL is URL-encoded, so descriptions with `?`, `#` or `/` no longer
   break the image.
@@ -54,10 +54,10 @@ server is not migrated.
 
 ## Secrets and config
 
-- `GROQ_API_KEY`: in `.dev.vars` locally (git-ignored) and a Cloudflare secret in production.
-- `GROQ_MODEL`: plain config, default `llama-3.1-8b-instant`.
+- `AI`: a Workers AI binding on the same Cloudflare account, so there is no API key to manage.
+- `AI_MODEL`: plain config, default `@cf/google/gemma-4-26b-a4b-it`.
 - `npm run dev:mock` (local only, sets `INNOBAT_AI_MOCK=1`): returns a canned idea and answer so the app can be tested without
-  a Groq key.
+  calling the model.
 
 ## Verification
 
@@ -67,7 +67,7 @@ server is not migrated.
    question log, log out.
 3. Security checks: a second account can't see or edit the first account's data; calls with
    no token or a revoked token get 401.
-4. With a real Groq key (yours): generate an idea and ask a question.
+4. With Workers AI (runs on Cloudflare even in local dev): generate an idea and ask a question.
 
 ## Not in this step
 

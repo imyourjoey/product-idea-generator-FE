@@ -24,12 +24,13 @@ export default defineConfig(({ mode }) => ({
     env: {
       // D1 (SQLite) database. The db:* npm scripts pass these IDs to `cf d1`.
       DB: bindings.d1({ name: "innobat", id: mode === "development" ? LOCAL_DB_ID : PROD_DB_ID }),
-      // Groq API key: in .dev.vars locally, and a Cloudflare secret in production.
-      GROQ_API_KEY: bindings.secret(),
-      GROQ_MODEL: bindings.text("llama-3.1-8b-instant"),
+      // Workers AI runs the language model on this Cloudflare account; no API key needed.
+      // It always runs on Cloudflare, also during local dev (unless the mock is on).
+      AI: bindings.ai({ dev: { remote: true } }),
+      AI_MODEL: bindings.text("@cf/google/gemma-4-26b-a4b-it"),
       DAILY_IDEA_LIMIT: bindings.text("20"),
       DAILY_QUESTION_LIMIT: bindings.text("50"),
-      // Canned AI answers for testing without a Groq key. Only possible in local dev:
+      // Canned AI answers for testing without calling the model. Only possible in local dev:
       // run `INNOBAT_AI_MOCK=1 npm run dev`. Always off in a production build.
       AI_MOCK: bindings.text(mode === "development" && process.env.INNOBAT_AI_MOCK === "1" ? "1" : "0"),
     },
