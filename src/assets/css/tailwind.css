@@ -8,7 +8,7 @@
   }
 
   .card {
-    @apply p-4 bg-white border border-gray-200 rounded-lg shadow;
+    @apply p-6 bg-white border border-black/[0.08] rounded-2xl shadow-[0_1px_2px_rgba(0,0,0,0.04),0_12px_32px_-16px_rgba(0,0,0,0.14)];
   }
 
   .btn {

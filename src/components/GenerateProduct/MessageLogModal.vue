@@ -1,32 +1,24 @@
 <template>
-  <div class="card" style="width: 480px; height: 400px">
-    <div class="flex justify-center align-center">
-      <div class="text-2xl font-semibold text-center my-2">Message Logs</div>
-      <IconArrowDownLeft class="w-7 h-7 mt-2 ms-2" />
-    </div>
+  <div class="card w-[min(520px,calc(100vw-2rem))]">
+    <h2 class="text-xl font-semibold tracking-[-0.01em] text-ink">Message log</h2>
+    <p v-if="title" class="mt-1 text-sm text-ink-muted">{{ title }}</p>
+
     <div
-      class="text-center h-3/4 flex items-center justify-center"
-      v-if="props.messageLogs.length === 0"
+      v-if="messageLogs.length === 0"
+      class="mt-5 rounded-xl bg-surface px-6 py-10 text-center text-sm text-ink-muted"
     >
-      <div>No message to show.</div>
+      No questions yet. Use Ask AI to ask about this idea.
     </div>
-    <n-scrollbar style="max-height: 300px" v-else>
-      <div
-        class="card mt-4"
-        v-for="message in props.messageLogs"
-        :key="message.id"
-      >
-        <div class="text-sm text-gray-500">Question</div>
-        <div class="text-justify text-sm">
-          {{ message.question }}
-        </div>
+    <n-scrollbar v-else style="max-height: 60vh" class="mt-4">
+      <div v-for="log in messageLogs" :key="log.id" class="mb-3 rounded-xl bg-surface p-4">
+        <div class="text-xs font-medium text-ink-muted">Question</div>
+        <div class="mt-0.5 text-sm text-ink">{{ log.question }}</div>
 
-        <div class="text-sm text-gray-500 mt-4">Answer</div>
+        <div class="mt-3 text-xs font-medium text-ink-muted">Answer</div>
+        <div class="mt-0.5 text-sm leading-6 text-ink whitespace-pre-line">{{ log.answer }}</div>
 
-        <div class="text-sm text-justify p-0">{{ message.answer }}</div>
-
-        <div class="text-xs text-end mt-4 text-gray-500">
-          {{ formatDate(message.created_at) }}
+        <div class="mt-3 text-xs text-end text-ink-subtle">
+          {{ formatDate(log.created_at) }}
         </div>
       </div>
     </n-scrollbar>
@@ -34,47 +26,11 @@
 </template>
 
 <script setup>
-import { defineProps } from "vue";
 import { NScrollbar } from "naive-ui";
-import IconArrowDownLeft from "../../svgicons/IconArrowDownLeft.vue";
 import { formatDate } from "@/helper/dateHelper.js";
 
-const props = defineProps({
-  messageLogs: {
-    type: Array,
-    default: [],
-    required: false,
-  },
+defineProps({
+  messageLogs: { type: Array, default: () => [] },
+  title: { type: String, default: "" },
 });
 </script>
-
-<style>
-/* For Webkit-based browsers (Chrome, Safari, Edge) */
-*::-webkit-scrollbar {
-  width: 8px; /* Width of the scrollbar */
-}
-
-*::-webkit-scrollbar-track {
-  background: #f1f1f1; /* Background of the scrollbar track */
-}
-
-*::-webkit-scrollbar-thumb {
-  background-color: #888; /* Scrollbar thumb color */
-  border-radius: 30px; /* Roundness of the scroll thumb */
-  border: 2px solid #f1f1f1;
-}
-
-*::-webkit-scrollbar-thumb:hover {
-  background-color: #555; /* Thumb color on hover */
-}
-
-/* For Firefox */
-* {
-  scrollbar-width: thin; /* Make scrollbar thin */
-  scrollbar-color: #888 #f1f1f1; /* Scrollbar thumb and track colors */
-}
-
-.n-collapse-item__content-inner {
-  padding: 0 !important;
-}
-</style>

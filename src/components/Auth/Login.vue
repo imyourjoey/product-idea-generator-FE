@@ -1,110 +1,108 @@
 <template>
-  <!-- <n-button @click="logout"> logout </n-button> -->
-  <div class="my-4">
-    <div class="text-4xl font-bold">Sign in to your account!</div>
-    <div class="text-lg text-gray-500">Enter your credentials to sign in</div>
-  </div>
+  <div class="mx-auto w-full max-w-[400px] py-12 md:py-16">
+    <div class="mb-8">
+      <h1 class="text-[1.75rem] font-semibold tracking-[-0.02em] text-ink">
+        Welcome back
+      </h1>
+      <p class="mt-1 text-[15px] text-ink-muted">
+        Sign in to generate and save product ideas.
+      </p>
+    </div>
 
-  <n-form
-    ref="formRef"
-    :label-width="80"
-    :model="formValue"
-    :rules="rules"
-    :size="size"
-    class="w-full md:w-1/2"
-  >
-    <n-form-item label="Email" path="email" class="mb-2">
-      <n-input v-model:value="formValue.email" placeholder="Input Email" />
-    </n-form-item>
-    <n-form-item label="Password" path="password" class="mb-2">
-      <n-input
-        v-model:value="formValue.password"
-        type="password"
-        placeholder="Input Password"
-      />
-    </n-form-item>
-  </n-form>
+    <n-alert v-if="expired" type="info" :bordered="false" class="mb-6">
+      Your session has expired. Please sign in again.
+    </n-alert>
 
-  <n-button @click="login" type="primary" size="large"
-    ><span class="font-medium text-lg">Sign In</span></n-button
-  >
+    <n-form ref="formRef" :model="formValue" :rules="rules" class="w-full">
+      <n-form-item label="Email" path="email">
+        <n-input
+          v-model:value="formValue.email"
+          placeholder="you@example.com"
+          :input-props="{ type: 'email', autocomplete: 'email' }"
+        />
+      </n-form-item>
+      <n-form-item label="Password" path="password">
+        <n-input
+          v-model:value="formValue.password"
+          type="password"
+          show-password-on="click"
+          placeholder="Your password"
+          :input-props="{ autocomplete: 'current-password' }"
+          @keyup.enter="login"
+        />
+      </n-form-item>
+    </n-form>
 
-  <div class="mt-2 text-lg text-gray-500">
-    Don't have an account?
-    <span
-      class="underline cursor-pointer"
-      @click="navigateTo('/register')"
-      style="color: #8a2be2"
-      >Sign up</span
+    <n-alert v-if="errorText" type="error" :bordered="false" class="mb-4">
+      {{ errorText }}
+    </n-alert>
+
+    <n-button type="primary" size="large" block :loading="loading" @click="login">
+      Sign in
+    </n-button>
+
+    <button
+      class="mt-3 w-full text-center text-sm font-medium text-accent hover:underline"
+      @click="useDemo"
     >
-    now!
+      Use the demo account
+    </button>
+
+    <p class="mt-6 text-center text-sm text-ink-muted">
+      Don't have an account?
+      <router-link to="/register" class="font-medium text-accent hover:underline"
+        >Create one</router-link
+      >
+    </p>
   </div>
 </template>
 
 <script setup>
 import { ref } from "vue";
-import axios from "@/utils/axios.js";
-import { NFormItem, NForm, NInput, NButton } from "naive-ui";
+import { useRoute } from "vue-router";
+import axios, { errorMessage } from "@/utils/axios.js";
+import { NFormItem, NForm, NInput, NButton, NAlert } from "naive-ui";
 import useNavigateTo from "../../utils/router";
+
 const navigateTo = useNavigateTo();
+const route = useRoute();
 
-// Form data with email and password fields
-const formValue = ref({
-  email: "",
-  password: "",
-});
+const DEMO = { email: "tester@gmail.com", password: "password" };
+const formValue = ref(route.query.demo ? { ...DEMO } : { email: "", password: "" });
+const expired = !!route.query.expired;
 
-// To store response data
-const responseData = ref(null);
-
-// Ref for form element
 const formRef = ref(null);
+const loading = ref(false);
+const errorText = ref("");
 
-// Login function to validate the form and submit data
-const login = async () => {
-  try {
-    // Validate the form before submitting
-    formRef.value.validate((errors) => {
-      if (errors) {
-        // Return early if there are validation errors
-        return;
-      }
-
-      // Proceed with the submission if the form is valid
-      axios
-        .post("/api/login", formValue.value)
-        .then((response) => {
-          responseData.value = response.data;
-          localStorage.setItem("token", response.data.data.token);
-          localStorage.setItem("name", response.data.data.name);
-          navigateTo("/product-gen");
-        })
-        .catch((err) => {
-          alert("Your email or password is incorrect");
-        });
-    });
-  } catch (err) {
-    alert("Something went wrong:", err);
-  }
+const useDemo = () => {
+  formValue.value = { ...DEMO };
+  errorText.value = "";
 };
 
-// Validation rules
+const login = () => {
+  if (loading.value) return;
+  formRef.value.validate(async (errors) => {
+    if (errors) return;
+    loading.value = true;
+    errorText.value = "";
+    try {
+      const response = await axios.post("/api/login", formValue.value);
+      localStorage.setItem("token", response.data.data.token);
+      localStorage.setItem("name", response.data.data.name);
+      localStorage.setItem("email", formValue.value.email.trim().toLowerCase());
+      navigateTo("/product-gen");
+    } catch (err) {
+      errorText.value =
+        err.response?.status === 401 ? "Incorrect email or password." : errorMessage(err);
+    } finally {
+      loading.value = false;
+    }
+  }).catch(() => {});
+};
+
 const rules = {
-  email: {
-    required: true,
-    message: "Please input your email",
-    trigger: "blur",
-  },
-  password: {
-    required: true,
-    message: "Please input your password",
-    trigger: "blur",
-  },
+  email: { required: true, message: "Enter your email.", trigger: "blur" },
+  password: { required: true, message: "Enter your password.", trigger: "blur" },
 };
-
-// Example size property for form components
-const size = ref("medium");
-
-//logout
-// Logout function to clear the token and perform any additional logout actions
 </script>

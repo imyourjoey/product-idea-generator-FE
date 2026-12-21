@@ -1,73 +1,83 @@
 <template>
-  <div class="md:w-1/2">
+  <div class="mx-auto w-full max-w-[640px] py-10 md:py-14">
     <template v-if="!fullPromptResponse">
       <n-spin :show="loading" size="large">
         <template #description>
           <div class="text-center">
-            <div class="text-md">Hang in there...</div>
-            <div class="text-md">We are crafting your product!</div>
+            <div class="text-sm font-medium text-ink">Generating your idea…</div>
+            <div class="text-[13px] text-ink-muted">This usually takes a few seconds.</div>
           </div>
         </template>
-        <div class="font-bold text-3xl my-4">
-          Unlock Your Next Product Idea with the Power of
-          <n-gradient-text
-            gradient="linear-gradient(90deg, #D68A3C, #A05FAE, #3BA2A9)"
-            class="font-bold"
-          >
-            innoBAT.ai!</n-gradient-text
-          >
-        </div>
-        <div class="flex items-center">
-          <div class="text-lg font-bold">Use Existing Brand Profile</div>
-          <n-switch
-            v-model:value="useBrandProfile"
-            size="small"
-            class="ms-auto"
-          />
-        </div>
-        <n-collapse-transition :show="useBrandProfile">
-          <n-select
-            v-model:value="selectedBrand"
-            :options="brandOptions"
-            placeholder="Select a Brand"
-          />
-          <n-button type="primary" class="mt-2" @click="showModal">
-            Create New Brand
-          </n-button>
 
-          <n-collapse-transition :show="selectedBrand != null">
-            <BrandProductsInfo
-              :brand-products="brandProducts"
-              class="mt-4"
-              @update-successful="getProducts"
-            />
-          </n-collapse-transition>
-        </n-collapse-transition>
-        <div class="mt-4">
-          <div class="text-lg font-bold">
-            Describe the Product You Want to Create!
+        <h1
+          class="text-[1.75rem] md:text-[2rem] font-semibold leading-tight tracking-[-0.02em] text-ink"
+        >
+          Generate a product idea
+        </h1>
+        <p class="mt-1 mb-8 text-[15px] text-ink-muted">
+          Describe it in a sentence or two. innoBAT.ai fills in the rest.
+        </p>
+
+        <div class="flex items-start gap-4 py-1">
+          <div>
+            <div class="text-[15px] font-semibold text-ink">Use a brand profile</div>
+            <div class="mt-1 text-[13px] leading-5 text-ink-muted">
+              Tailor the idea to one of your brands and its existing products.
+            </div>
           </div>
-          <div class="text-gray-500">
-            Be brief and clear in your description. You can include features,
-            benefits, target audience, and any specific requirements.
+          <n-switch v-model:value="useBrandProfile" class="ms-auto mt-0.5" />
+        </div>
+
+        <n-collapse-transition :show="useBrandProfile">
+          <div class="mt-3">
+            <n-select
+              v-model:value="selectedBrand"
+              :options="brandOptions"
+              placeholder="Choose a brand"
+            />
+            <div
+              v-if="brandsLoaded && brandOptions.length === 0"
+              class="mt-2 text-[13px] text-ink-muted"
+            >
+              You don't have any brands yet. Create one to get started.
+            </div>
+            <n-button secondary type="primary" size="small" class="mt-3" @click="showModal">
+              + New brand
+            </n-button>
+
+            <n-collapse-transition :show="selectedBrand != null && hasBrand">
+              <BrandProductsInfo
+                :brand-products="brandProducts"
+                @update-successful="getProducts"
+              />
+            </n-collapse-transition>
+          </div>
+        </n-collapse-transition>
+
+        <div class="mt-6">
+          <div class="text-[15px] font-semibold text-ink">What do you want to create?</div>
+          <div class="mt-1 mb-2.5 text-[13px] leading-5 text-ink-muted">
+            Keep it short: the problem, who it's for and any must-have features.
           </div>
           <n-input
             v-model:value="userPrompt"
             type="textarea"
-            placeholder="Insert Prompt"
+            :autosize="{ minRows: 4, maxRows: 10 }"
+            maxlength="1000"
+            show-count
+            placeholder="e.g. A reusable water bottle for hikers that tracks how much you drink"
           />
         </div>
 
-        <div class="mt-4">
-          <div class="text-lg font-bold">Product Category</div>
-          <div class="text-gray-500">
-            Choose the category that aligns with your brand's current offerings
-            or explore new categories that you wish to pursue.
+        <div class="mt-6">
+          <div class="text-[15px] font-semibold text-ink">Category</div>
+          <div class="mt-1 mb-2.5 text-[13px] leading-5 text-ink-muted">
+            Pick the category that fits your brand, or try a new one.
           </div>
           <n-select
             v-model:value="selectedProductCategory"
             :options="productTypeOptions"
-            placeholder="Select Category"
+            placeholder="Choose a category"
             clearable
           ></n-select>
         </div>
@@ -75,25 +85,32 @@
         <n-button
           type="primary"
           size="large"
-          class="my-10"
+          class="mt-8"
           block
+          :loading="loading"
           :disabled="!canGenerate"
           @click="handleGenerateIdea"
-          >Generate Product Idea
+          >Generate idea
         </n-button>
+        <div v-if="!canGenerate" class="mt-2 text-center text-[13px] text-ink-muted">
+          {{
+            useBrandProfile
+              ? "Choose a brand, add a description and pick a category to continue."
+              : "Add a description and choose a category to continue."
+          }}
+        </div>
       </n-spin>
     </template>
     <template v-else>
-      <FinalResponse
-        :response="aiResponse"
-        :imageUrl="pollinationUrl"
-        @reset="reset"
-      />
+      <FinalResponse :response="aiResponse" :imageUrl="pollinationUrl" @reset="reset" />
     </template>
   </div>
 
-  <n-modal v-model:show="modalVisible" title="My Modal">
-    <CreateNewBrandModal @create-brand-success="handleCreateBrandSuccess" />
+  <n-modal v-model:show="modalVisible">
+    <CreateNewBrandModal
+      @create-brand-success="handleCreateBrandSuccess"
+      @cancel="modalVisible = false"
+    />
   </n-modal>
 </template>
 
@@ -106,130 +123,105 @@ import {
   NInput,
   NSwitch,
   NCollapseTransition,
-  NGradientText,
   NSpin,
 } from "naive-ui";
-import axios from "@/utils/axios.js";
+import axios, { errorMessage } from "@/utils/axios.js";
+import { message } from "@/utils/notify";
 import CreateNewBrandModal from "./CreateNewBrandModal.vue";
 import BrandProductsInfo from "./BrandProductsInfo.vue";
 import FinalResponse from "./FinalResponse.vue";
 
 const loading = ref(false);
 
-const pollinationUrl = computed(() => {
-  return "https://image.pollinations.ai/prompt/" + shortPromptResponse.value;
-});
-
-const canGenerate = computed(() => {
-  if (useBrandProfile.value) {
-    return (
-      brandProducts.value != defaultBrandProducts &&
-      selectedProductCategory.value !== null &&
-      userPrompt.value !== ""
-    );
-  } else {
-    return selectedProductCategory.value !== null && userPrompt.value !== "";
-  }
-});
-
-const modalVisible = ref(false);
-
-const showModal = () => {
-  modalVisible.value = true;
-};
-
 const productTypeOptions = [
-  { label: "Physical Products", value: "physical products" },
-  { label: "Digital Products", value: "digital products" },
+  { label: "Physical products", value: "physical products" },
+  { label: "Digital products", value: "digital products" },
   { label: "Services", value: "services" },
-  { label: "Food and Beverage", value: "food and beverage" },
+  { label: "Food and beverage", value: "food and beverage" },
   { label: "Automotive", value: "automotive" },
-  { label: "Home and Garden", value: "home and garden" },
-  { label: "Health and Wellness", value: "health and wellness" },
-  { label: "Pet Products", value: "pet products" },
-  { label: "Leisure and Entertainment", value: "leisure and entertainment" },
+  { label: "Home and garden", value: "home and garden" },
+  { label: "Health and wellness", value: "health and wellness" },
+  { label: "Pet products", value: "pet products" },
+  { label: "Leisure and entertainment", value: "leisure and entertainment" },
   { label: "Sports", value: "sports" },
 ];
 
-const brandOptions = ref([]);
+const emptyBrandProducts = () => ({
+  brand: { brand_id: "", name: "", description: "" },
+  products: [],
+});
 
-// USER SELECTION //
+const brandOptions = ref([]);
+const brandsLoaded = ref(false);
+
+// User selection
 const useBrandProfile = ref(false);
 const selectedBrand = ref(null);
 const selectedProductCategory = ref(null);
 const userPrompt = ref("");
-const brandProducts = ref({
-  brand: {
-    brand_id: "",
-    name: "",
-    description: "",
-  },
-  products: [],
-});
-// USER SELECTION //
+const brandProducts = ref(emptyBrandProducts());
 
-const defaultBrandProducts = {
-  brand: {
-    brand_id: "",
-    name: "",
-    description: "",
-  },
-  products: [],
+const hasBrand = computed(() => !!brandProducts.value.brand?.brand_id);
+
+const canGenerate = computed(() => {
+  const basics = selectedProductCategory.value != null && !!userPrompt.value?.trim();
+  return useBrandProfile.value ? basics && hasBrand.value : basics;
+});
+
+const pollinationUrl = computed(
+  () => "https://image.pollinations.ai/prompt/" + encodeURIComponent(shortPromptResponse.value)
+);
+
+const modalVisible = ref(false);
+const showModal = () => {
+  modalVisible.value = true;
 };
 
 const getBrands = async () => {
-  axios
-    .get("/api/brands", {})
-    .then((response) => {
-      console.log(response.data.data);
-
-      const brands = response.data.data.map((brand) => ({
-        value: brand.id,
-        label: brand.name,
-      }));
-
-      brandOptions.value.push(...brands);
-    })
-    .catch((err) => {
-      alert(err.response.data.message);
-    });
+  try {
+    const response = await axios.get("/api/brands");
+    brandOptions.value = response.data.data.map((brand) => ({
+      value: brand.id,
+      label: brand.name,
+    }));
+  } catch (err) {
+    message.error(errorMessage(err));
+  } finally {
+    brandsLoaded.value = true;
+  }
 };
 
 const getProducts = async () => {
-  axios
-    .get("/api/products", {
-      params: {
-        brand_id: selectedBrand.value,
-      },
-    })
-    .then((response) => {
-      brandProducts.value = response.data.data; // Access the response data
-    })
-    .catch((err) => {
-      alert(err.response.data.message); // Handle the error message
+  try {
+    const response = await axios.get("/api/products", {
+      params: { brand_id: selectedBrand.value },
     });
+    brandProducts.value = response.data.data;
+  } catch (err) {
+    message.error(errorMessage(err));
+  }
 };
 
 watch(selectedBrand, (newValue) => {
-  if (newValue != null) {
-    getProducts();
-  }
+  if (newValue != null) getProducts();
 });
 
 watch(useBrandProfile, (newValue) => {
   if (!newValue) {
-    brandProducts.value = defaultBrandProducts;
+    brandProducts.value = emptyBrandProducts();
     selectedBrand.value = null;
   }
 });
 
-onMounted(() => {
-  getBrands();
-});
+onMounted(getBrands);
 
-function handleCreateBrandSuccess() {
-  getBrands();
+async function handleCreateBrandSuccess(brandId) {
   modalVisible.value = false;
+  await getBrands();
+  if (brandId) {
+    useBrandProfile.value = true;
+    selectedBrand.value = brandId;
+  }
 }
 
 const fullPromptResponse = ref("");
@@ -245,34 +237,16 @@ const aiResponse = ref({
   uniqueSellingPoint: "",
 });
 
-function handleGenerateIdea() {
+async function handleGenerateIdea() {
+  if (loading.value || !canGenerate.value) return;
   loading.value = true;
-
-  generateIdea()
-    .then(() => {
-      loading.value = false;
-    })
-    .catch(() => {
-      loading.value = false;
-    });
-}
-
-const generateIdea = async () => {
   try {
-    // Prepare the data to send
-
-    const requestData = {
+    const response = await axios.post("/api/prompt", {
       useBrandProfile: useBrandProfile.value,
       selectedProductCategory: selectedProductCategory.value,
-      userPrompt: userPrompt.value,
+      userPrompt: userPrompt.value.trim(),
       brandProducts: brandProducts.value,
-    };
-
-    // Send POST request to the backend
-    const response = await axios.post("/api/prompt", requestData);
-
-    fullPromptResponse.value = response.data.fullResponse;
-    shortPromptResponse.value = response.data.shortResponse;
+    });
 
     aiResponse.value = {
       description: response.data.description,
@@ -283,19 +257,20 @@ const generateIdea = async () => {
       targetMarket: response.data.targetMarket,
       uniqueSellingPoint: response.data.uniqueSellingPoint,
     };
+    shortPromptResponse.value = response.data.shortResponse;
+    fullPromptResponse.value = response.data.fullResponse;
+    window.scrollTo({ top: 0 });
   } catch (error) {
-    alert(error);
+    message.error(errorMessage(error));
+  } finally {
+    loading.value = false;
   }
-};
+}
 
-//reset everything
+// Back to the form, keeping the brief so it can be tweaked and run again.
 function reset() {
-  useBrandProfile.value = false;
-  selectedBrand.value = null;
-  selectedProductCategory.value = null;
-  userPrompt.value = null;
-  brandProducts.value = defaultBrandProducts;
   fullPromptResponse.value = "";
   shortPromptResponse.value = "";
+  window.scrollTo({ top: 0 });
 }
 </script>

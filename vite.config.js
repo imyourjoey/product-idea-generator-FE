@@ -1,13 +1,15 @@
 import { defineConfig } from "vite";
 import vue from "@vitejs/plugin-vue";
+import { cloudflare } from "@cloudflare/vite-plugin";
 import { fileURLToPath } from "node:url";
 
 /**
- * @see https://vitejs.dev/config/
+ * One app: Vite builds the Vue site, and the Cloudflare plugin runs the API Worker
+ * (worker/index.ts) with a local D1 database during `npm run dev`.
+ * @see https://developers.cloudflare.com/workers/vite-plugin/
  */
-
 export default defineConfig({
-  plugins: [vue()],
+  plugins: [vue(), cloudflare()],
   resolve: {
     alias: [
       {

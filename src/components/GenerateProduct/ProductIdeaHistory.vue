@@ -1,259 +1,190 @@
 <template>
-  <div v-if="isMobile" class="p-4">
-    <div class="w-full flex-row justify-center">
-      <FeelingBlue width="300" height="200" class="m-auto mt-20" />
-      <div class="text-3xl text-center font-bold mt-2">Oops!</div>
-      <div class="text-center mt-3 text-gray-500">
-        This feature prefers the big screen! For the best experience, please use
-        a PC or laptop. Thanks for understanding!
+  <div class="py-10 md:py-14">
+    <div class="flex flex-wrap items-center justify-between gap-3 mb-6">
+      <div>
+        <h1 class="text-[1.75rem] font-semibold tracking-[-0.02em] text-ink">Idea history</h1>
+        <p class="mt-1 text-[15px] text-ink-muted">
+          Expand a row for the full idea, or ask AI a follow-up question.
+        </p>
       </div>
+      <n-button type="primary" @click="router.push('/product-gen')">Generate an idea</n-button>
     </div>
-  </div>
-  <div class="p-4" v-else>
-    <div class="text-3xl font-bold mb-4">Product Idea History</div>
+
     <n-data-table
       :columns="columns"
       :data="history"
+      :loading="loading"
       :pagination="pagination"
-      :scroll-x="500"
-    />
+      :scroll-x="1060"
+      :bordered="false"
+      class="rounded-xl border border-line overflow-hidden"
+    >
+      <template #empty>
+        <div class="py-10 text-center">
+          <div class="text-[15px] font-medium text-ink">No ideas yet</div>
+          <div class="mt-1 text-sm text-ink-muted">
+            Generate your first one and it will appear here.
+          </div>
+        </div>
+      </template>
+    </n-data-table>
   </div>
 
-  <n-modal v-model:show="modalVisible" title="My Modal">
+  <n-modal v-model:show="modalVisible">
     <AskAiModal :ideaData="selectedIdea" />
   </n-modal>
 
-  <n-modal v-model:show="messageLogModalVisible" title="My Modal">
-    <MessageLogModal :messageLogs="messageLogs" />
+  <n-modal v-model:show="messageLogModalVisible">
+    <MessageLogModal :messageLogs="messageLogs" :title="selectedIdea.product_name" />
   </n-modal>
 </template>
 
 <script setup>
-import { ref, h, onMounted, computed } from "vue";
+import { ref, h, onMounted } from "vue";
+import { useRouter } from "vue-router";
 import { NButton, NDataTable, NModal } from "naive-ui";
-import axios from "@/utils/axios.js";
+import axios, { errorMessage } from "@/utils/axios.js";
+import { message } from "@/utils/notify";
 import { getCapitalizedCategory } from "@/helper/productCategory.js";
 import AskAiModal from "./AskAiModal.vue";
 import MessageLogModal from "./MessageLogModal.vue";
 import { formatDate } from "@/helper/dateHelper.js";
-import FeelingBlue from "../../svgicons/FeelingBlue.vue";
 
+const router = useRouter();
 const modalVisible = ref(false);
 const messageLogModalVisible = ref(false);
+const loading = ref(true);
 
-const isMobile = computed(() => {
-  return /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(
-    navigator.userAgent
-  );
-});
+const money = (value) => `$${Number(value).toFixed(2)}`;
 
-// Define columns for the table
-function createColumns(sendMail, showMessageLogs) {
-  return [
-    {
-      title: "Product Name",
-      key: "product_name",
-      width: 200, // Set the width to 200px for product name
-      align: "top",
-    },
-    {
-      title: "Category",
-      key: "category",
-      width: 150, // Set the width to 150px for category
-      align: "top",
-      render: (row) => getCapitalizedCategory(row.category),
-    },
-    {
-      title: "Estimated Cost",
-      key: "estimated_cost",
-      width: 150, // Set the width to 150px for estimated cost
-      render: (row) => `$${row.estimated_cost.toFixed(2)}`, // Format to currency
-    },
-    {
-      title: "Estimated Selling Price",
-      key: "estimated_selling_price",
-      width: 180, // Set the width to 180px for selling price
-      render: (row) => `$${row.estimated_selling_price.toFixed(2)}`, // Format to currency
-    },
-    {
-      title: "Feasibility Score",
-      key: "feasibility_score",
-      width: 100, // Set the width to 150px for feasibility score
-      render: (row) => `${row.feasibility_score}/10`,
-    },
-    {
-      title: "Est. Units Sold Per Month",
-      key: "estimated_units_sold_per_month",
-      width: 150, // Set the width to 150px for feasibility score
-      render: (row) => `${row.estimated_units_sold_per_month} units`,
-    },
-    {
-      title: "Brand",
-      key: "brand_name",
-      width: 150, // Set the width to 150px for brand name
-    },
-    {
-      title: "Actions",
-      key: "actions",
-      width: 180, // Set the width to 120px for action buttons
-      render: (row) =>
+const detail = (label, value) =>
+  h("div", null, [
+    h("div", { class: "text-xs font-medium text-ink-muted" }, label),
+    h("div", { class: "mt-0.5 text-sm leading-6 text-ink" }, value),
+  ]);
+
+const columns = [
+  {
+    type: "expand",
+    expandable: (row) => row.product_name !== "",
+    renderExpand: (row) =>
+      h("div", { class: "py-2 px-1 grid gap-4 max-w-[720px]" }, [
+        detail("Description", row.description),
+        detail("Unique selling point", row.unique_selling_point),
+        detail("Target market", row.target_market),
+        detail("Created", formatDate(row.created_at)),
+      ]),
+  },
+  {
+    title: "Product",
+    key: "product_name",
+    width: 220,
+    render: (row) => h("span", { class: "font-medium text-ink" }, row.product_name),
+  },
+  {
+    title: "Category",
+    key: "category",
+    width: 160,
+    render: (row) => getCapitalizedCategory(row.category),
+  },
+  { title: "Brand", key: "brand_name", width: 140 },
+  {
+    title: "Cost / unit",
+    key: "estimated_cost",
+    width: 110,
+    align: "right",
+    render: (row) => money(row.estimated_cost),
+  },
+  {
+    title: "Price / unit",
+    key: "estimated_selling_price",
+    width: 110,
+    align: "right",
+    render: (row) => money(row.estimated_selling_price),
+  },
+  {
+    title: "Units / month",
+    key: "estimated_units_sold_per_month",
+    width: 120,
+    align: "right",
+    render: (row) => Number(row.estimated_units_sold_per_month).toLocaleString(),
+  },
+  {
+    title: "",
+    key: "actions",
+    width: 200,
+    render: (row) =>
+      h("div", { class: "flex justify-end gap-2" }, [
         h(
-          "div", // Wrap buttons in a div or fragment
-          null,
-          [
-            h(
-              NButton,
-              {
-                size: "small",
-                class: "bg-white me-2 ",
-                onClick: () => sendMail(row),
-              },
-              { default: () => "Ask AI" }
-            ),
-            h(
-              NButton,
-              {
-                size: "small",
-                class: "bg-white",
-                onClick: () => showMessageLogs(row), // Replace with your action function
-              },
-              { default: () => " Message Log" } // Button label
-            ),
-          ]
+          NButton,
+          { size: "small", secondary: true, type: "primary", onClick: () => openAskAi(row) },
+          { default: () => "Ask AI" }
         ),
-    },
-    {
-      type: "expand",
-      expandable: (rowData) => rowData.product_name !== "", // Change condition as needed
-      renderExpand: (rowData) => {
-        return h("div", { class: "p-2" }, [
-          h("p", { class: "text-gray-500 text-sm" }, "Description"),
-          h("p", { class: "text-sm" }, rowData.description),
-          h(
-            "p",
-            { class: "text-gray-500 text-sm mt-4" },
-            "Unique Selling Point"
-          ),
-          h("p", { class: "text-sm" }, rowData.unique_selling_point),
-          h("p", { class: "text-gray-500 text-sm mt-4" }, "Target Market"),
-          h("p", { class: "text-sm" }, rowData.target_market),
+        h(
+          NButton,
+          { size: "small", onClick: () => showMessageLogs(row) },
+          { default: () => "Message log" }
+        ),
+      ]),
+  },
+];
 
-          h("p", { class: "text-gray-500 text-sm mt-4" }, "Date Created"),
-          h("p", { class: "text-sm" }, formatDate(rowData.created_at)),
-        ]);
-      },
-    },
-  ];
-}
-
-// Send mail handler
 const selectedIdea = ref({});
-function sendMail(rowData) {
-  console.log(`send mail to ${rowData.product_name}`);
+function openAskAi(row) {
+  selectedIdea.value = row;
   modalVisible.value = true;
-  selectedIdea.value = rowData;
 }
 
-// Initialize the history data
 const history = ref([]);
-const pagination = ref({
-  pageSize: 10,
-});
+const pagination = ref({ pageSize: 10 });
 
-// Fetch the data from the API
 const getHistory = async () => {
+  loading.value = true;
   try {
     const response = await axios.get("/api/generated-product-ideas");
-    history.value = response.data.map((item, index) => ({
-      key: index, // Assign a unique key for each row
+    history.value = response.data.map((item) => ({
+      key: item.id,
       product_name: item.product_name,
       category: item.category,
       description: item.description,
       estimated_cost: item.estimated_cost,
-      estimated_selling_price: parseFloat(item.estimated_selling_price), // Ensure it's a number
-      feasibility_score: item.feasibility_score,
-      brand_name: item.brand_name || "-", // Default to '-' if null
-      unique_selling_point: item.unique_selling_point, // Make sure this exists in the API response
-      estimated_units_sold_per_month: item.estimated_units_sold_per_month, // Add these properties if needed
+      estimated_selling_price: item.estimated_selling_price,
+      brand_name: item.brand_name || "-",
+      unique_selling_point: item.unique_selling_point,
+      estimated_units_sold_per_month: item.estimated_units_sold_per_month,
       target_market: item.target_market,
       created_at: item.created_at,
       generated_product_idea_id: item.id,
     }));
   } catch (err) {
-    alert(err.response.data.message);
+    message.error(errorMessage(err));
+  } finally {
+    loading.value = false;
   }
 };
 
 const messageLogs = ref([]);
-// get message logs
-const getMessageLogs = async () => {
+async function showMessageLogs(row) {
+  selectedIdea.value = row;
   try {
     const response = await axios.get(
-      "/api/generated-product-ideas/" +
-        selectedIdea.value.generated_product_idea_id +
-        "/ai-message-logs"
+      `/api/generated-product-ideas/${row.generated_product_idea_id}/ai-message-logs`
     );
-
-    messageLogs.value = response.data.map((log) => ({
-      id: log.id,
-      question: log.question,
-      answer: log.answer,
-      generatedProductIdeaId: log.generated_product_idea_id, // This line is optional if you don't need it
-      created_at: log.created_at,
-    }));
-
+    messageLogs.value = response.data;
     messageLogModalVisible.value = true;
   } catch (err) {
-    alert(err.response.data.message);
+    message.error(errorMessage(err));
   }
-};
-
-onMounted(() => {
-  getHistory();
-});
-
-// Define columns for the table
-const columns = createColumns(sendMail, showMessageLogs);
-
-function showMessageLogs(row) {
-  selectedIdea.value = row;
-  getMessageLogs();
 }
+
+onMounted(getHistory);
 </script>
 
 <style>
-.n-data-table-thead {
-  vertical-align: top;
-}
-
-.n-data-table-th {
-  background: #8a2be1 !important;
-  color: white;
-}
 .n-data-table-td {
   vertical-align: top;
-  border: 1px solid #aaaaaa;
 }
-
 .n-data-table-td--expand {
   vertical-align: middle !important;
-}
-.n-data-table-th__title {
-  color: white;
-  font-weight: 600;
-}
-
-.n-data-table-base-table {
-  border: 1px solid #aaaaaa;
-}
-
-.n-data-table-tr {
-  border: 1px solid #aaaaaa !important;
-}
-
-.n-data-table
-  .n-data-table-tr:not(.n-data-table-tr--summary):hover
-  > .n-data-table-td {
-  background-color: #dedede !important;
 }
 </style>

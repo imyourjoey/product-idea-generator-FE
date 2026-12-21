@@ -1,81 +1,72 @@
 <template>
-  <div class="card" style="width: 480px">
-    <div class="text-2xl font-semibold">
-      {{ props.ideaData.product_name }}
-    </div>
-    <div class="text-gray-500">
-      Uncover valuable insights about the product!
+  <div class="card w-[min(520px,calc(100vw-2rem))]">
+    <h2 class="text-xl font-semibold tracking-[-0.01em] text-ink">
+      {{ ideaData.product_name }}
+    </h2>
+    <p class="mt-1 text-sm text-ink-muted">
+      Ask anything about this idea: pricing, competitors, marketing or risks.
+    </p>
+
+    <div class="mt-5 flex gap-2">
+      <n-input
+        v-model:value="userInput"
+        placeholder="e.g. How should I price this at launch?"
+        maxlength="500"
+        @keyup.enter="handleSubmit"
+      />
+      <n-button
+        type="primary"
+        :loading="loading"
+        :disabled="!userInput.trim()"
+        @click="handleSubmit"
+        >Ask</n-button
+      >
     </div>
 
-    <div class="mt-6 font-semibold text-lg">
-      Ask
-
-      <n-gradient-text
-        gradient="linear-gradient(90deg, #D68A3C, #A05FAE, #3BA2A9)"
-        class="font-bold"
-      >
-        innoBAT.ai</n-gradient-text
-      >
-    </div>
-    <n-input
-      placeholder="Enter your prompt"
-      v-model:value="userInput"
-    ></n-input>
-    <div v-if="aiResponse">
-      <div class="font-semibold text-lg mt-4">AI Respond</div>
-      <div class="text-gray-500">
-        Access past AI responds through the message log
+    <div v-if="aiResponse" class="mt-5">
+      <div class="flex items-baseline justify-between gap-3">
+        <div class="text-[15px] font-semibold text-ink">Answer</div>
+        <div class="text-xs text-ink-subtle">Saved to this idea's message log</div>
       </div>
-      <n-scrollbar style="max-height: 200px" class="card ps-3 text-justify">
-        {{ aiResponse }}
+      <div class="mt-1 text-[13px] text-ink-muted">{{ lastQuestion }}</div>
+      <n-scrollbar style="max-height: 240px" class="mt-2 rounded-xl bg-surface">
+        <div class="p-4 text-sm leading-6 text-ink whitespace-pre-line">{{ aiResponse }}</div>
       </n-scrollbar>
     </div>
-    <n-button
-      v-if="!aiResponse"
-      block
-      type="primary"
-      class="mt-2"
-      @click="handleSubmit"
-      :disabled="!userInput"
-      >Submit</n-button
-    >
   </div>
 </template>
 
 <script setup>
-import { defineProps, ref } from "vue";
-import { NInput, NGradientText, NButton, NScrollbar } from "naive-ui";
-import axios from "@/utils/axios.js";
-
-const userInput = ref("");
+import { ref } from "vue";
+import { NInput, NButton, NScrollbar } from "naive-ui";
+import axios, { errorMessage } from "@/utils/axios.js";
+import { message } from "@/utils/notify";
 
 const props = defineProps({
-  ideaData: {
-    type: Object,
-    default: {},
-    required: false,
-  },
+  ideaData: { type: Object, default: () => ({}) },
 });
 
+const userInput = ref("");
+const lastQuestion = ref("");
 const aiResponse = ref("");
+const loading = ref(false);
 
 const handleSubmit = async () => {
+  const question = userInput.value.trim();
+  if (!question || loading.value) return;
+  loading.value = true;
   try {
-    // Prepare the data to send
-
-    const requestData = {
-      userInput: userInput.value,
+    const response = await axios.post("/api/ask-ai", {
+      userInput: question,
       ideaData: props.ideaData,
-    };
-
-    // Send POST request to the backend
-    const response = await axios.post("/api/ask-ai", requestData);
-
+    });
     aiResponse.value = response.data.response;
+    lastQuestion.value = question;
+    userInput.value = "";
   } catch (error) {
-    alert(error);
+    message.error(errorMessage(error));
+  } finally {
+    loading.value = false;
   }
 };
 </script>
-
-<style scoped></style>

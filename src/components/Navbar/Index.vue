@@ -1,187 +1,144 @@
 <template>
-  <div v-if="showMenuIcon">
-    <n-tooltip placement="left" trigger="hover">
-      <template #trigger>
-        <LayoutTextSidebar
-          class="position absolute right-4 cursor-pointer hover:scale-[1.1]"
-          style="top: 65"
-          width="30"
-          height="30"
-          @click="showDrawer = true"
-        />
-      </template>
-      <span> Menu </span>
-    </n-tooltip>
-  </div>
+  <header
+    class="sticky top-0 z-50 h-14 bg-white/80 backdrop-blur-xl backdrop-saturate-150 border-b border-black/[0.06]"
+  >
+    <div class="mx-auto h-full max-w-[1200px] px-4 md:px-8 flex items-center justify-between">
+      <router-link
+        :to="userName ? '/product-gen' : '/'"
+        class="flex items-center gap-2 select-none"
+        aria-label="innoBAT.ai home"
+      >
+        <img :src="logo" alt="" width="38" height="28" class="h-7 w-auto" />
+        <span class="text-[17px] font-semibold tracking-[-0.02em] text-ink">
+          innoBAT<span class="text-accent">.ai</span>
+        </span>
+      </router-link>
 
-  <n-space justify="space-between" class="px-4 py-2 bg-slate-950">
-    <div
-      class="flex items-center select-none cursor-pointer"
-      @click="!userName ? navigateTo('/') : navigateTo('/product-gen')"
-    >
-      <img :src="innoBatLogoNoBg" alt="" width="40" class="me-1 my-1" />
-      <span class="text-lg md:text-2xl">
-        <n-gradient-text
-          gradient="linear-gradient(90deg, #FEAC5E, #C779D0, #4BC0C8)"
-          class="font-bold"
-        >
-          innoBAT.ai
-        </n-gradient-text>
-      </span>
+      <nav class="flex items-center gap-1 sm:gap-2">
+        <template v-if="userName">
+          <router-link
+            v-for="link in links"
+            :key="link.to"
+            :to="link.to"
+            class="px-2.5 sm:px-3 py-1.5 rounded-lg text-[13px] sm:text-sm transition-colors"
+            :class="
+              route.path === link.to
+                ? 'text-ink font-medium bg-black/[0.05]'
+                : 'text-ink-muted hover:text-ink'
+            "
+            >{{ link.label }}</router-link
+          >
+
+          <div class="mx-1 sm:mx-2 h-5 w-px bg-black/10"></div>
+
+          <n-dropdown
+            trigger="click"
+            placement="bottom-end"
+            :options="accountOptions"
+            :show-arrow="false"
+            @select="onAccountSelect"
+          >
+            <button
+              class="flex items-center gap-2 rounded-full py-1 pl-1 md:pr-2.5 hover:bg-black/[0.04] transition-colors"
+              :aria-label="`Account menu for ${userName}`"
+            >
+              <span
+                class="flex h-7 w-7 items-center justify-center rounded-full bg-accent-soft text-[12px] font-semibold text-accent"
+                >{{ initials }}</span
+              >
+              <span class="hidden md:inline text-sm font-medium text-ink max-w-[140px] truncate">{{
+                userName
+              }}</span>
+              <IconChevronDown class="hidden md:inline h-3.5 w-3.5 text-ink-subtle" />
+            </button>
+          </n-dropdown>
+        </template>
+
+        <template v-else>
+          <router-link
+            v-if="route.path !== '/login'"
+            to="/login"
+            class="px-3 py-1.5 text-sm text-ink-muted hover:text-ink transition-colors"
+            >Sign in</router-link
+          >
+          <router-link
+            v-if="route.path !== '/register'"
+            to="/register"
+            class="h-8 inline-flex items-center rounded-full bg-ink px-4 text-[13px] font-medium text-white hover:bg-black transition-colors"
+            >Create account</router-link
+          >
+        </template>
+      </nav>
     </div>
-
-    <div class="flex items-center h-full">
-      <n-button
-        color="#8a2be2"
-        class="text-lg"
-        @click="navigateTo('/login')"
-        v-if="!userName"
-        ><span class="font-medium">Sign In</span></n-button
-      >
-      <div v-else class="text-white md:text-base text-xs">
-        Signed in as {{ userName }} |
-        <span class="underline cursor-pointer" @click="logout">Sign Out</span>
-      </div>
-    </div>
-  </n-space>
-
-  <n-drawer v-model:show="showDrawer" width="340" placement="right">
-    <n-drawer-content>
-      <div
-        class="text-3xl font-bold cursor-pointer hover:text-[#8a2be1]"
-        @click="
-          showDrawer = false;
-          navigateTo('/dashboard');
-        "
-      >
-        Dashboard
-      </div>
-      <div class="flex items-center mt-2" @click="showSubmenu = !showSubmenu">
-        <div class="text-3xl font-bold cursor-pointer hover:text-[#8a2be1]">
-          Product Idea
-        </div>
-
-        <IconChevronDown
-          class="ms-2"
-          :class="{
-            'rotate-180': showSubmenu,
-            'rotate-0': !showSubmenu,
-            'transition-transform duration-300': true,
-          }"
-        />
-      </div>
-
-      <n-collapse-transition :show="showSubmenu">
-        <div
-          class="text-2xl font-bold cursor-pointer hover:text-[#8a2be1]"
-          @click="
-            showDrawer = false;
-            navigateTo('/product-gen');
-          "
-        >
-          Generate
-        </div>
-        <div
-          class="text-2xl font-bold cursor-pointer hover:text-[#8a2be1]"
-          @click="
-            showDrawer = false;
-            navigateTo('/history');
-          "
-        >
-          History
-        </div>
-      </n-collapse-transition>
-      <div class="cursor-pointer mt-2">
-        <a
-          class="text-3xl font-bold hover:text-[#8a2be1]"
-          href="mailto:joeylim016@gmail.com"
-          >Contact Us</a
-        >
-      </div>
-      <div
-        class="text-3xl mt-2 font-bold cursor-pointer hover:text-[#8a2be1]"
-        @click="
-          showDrawer = false;
-          navigateTo('/tnc');
-        "
-      >
-        Terms of Service
-      </div>
-    </n-drawer-content>
-  </n-drawer>
+  </header>
 </template>
+
 <script setup>
-import { ref, onMounted } from "vue";
-import {
-  NSpace,
-  NGradientText,
-  NButton,
-  NTooltip,
-  NDrawer,
-  NDrawerContent,
-  NCollapseTransition,
-} from "naive-ui";
-import innoBatLogoNoBg from "@/assets/icons/innobat-removebg-logo.png";
+import { ref, computed, h, onMounted } from "vue";
+import { useRoute } from "vue-router";
+import { NDropdown } from "naive-ui";
+import logo from "@/assets/icons/innobat-removebg-logo.png";
 import useNavigateTo from "../../utils/router";
 import axios from "@/utils/axios.js";
-import LayoutTextSidebar from "../../svgicons/LayoutTextSidebar.vue";
+import { message } from "@/utils/notify";
 import IconChevronDown from "@/svgicons/IconChevronDown.vue";
 
 const navigateTo = useNavigateTo();
+const route = useRoute();
 
-const showDrawer = ref(false);
-const showSubmenu = ref(false);
+const links = [
+  { to: "/product-gen", label: "Generate" },
+  { to: "/history", label: "History" },
+];
 
 const userName = ref(null);
-const showMenuIcon = ref(false);
-
-const getNameFromLocalStorage = () => {
-  const name = localStorage.getItem("name");
-  if (name) {
-    userName.value = name;
-    showMenuIcon.value = true;
-  }
-};
+const userEmail = ref(null);
 
 onMounted(() => {
-  getNameFromLocalStorage();
+  userName.value = localStorage.getItem("name");
+  userEmail.value = localStorage.getItem("email");
 });
+
+const initials = computed(() =>
+  (userName.value || "")
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase() ?? "")
+    .join("")
+);
+
+const accountOptions = computed(() => [
+  {
+    key: "header",
+    type: "render",
+    render: () =>
+      h("div", { class: "px-3 pt-2 pb-2.5 min-w-[200px]" }, [
+        h("div", { class: "text-[11px] uppercase tracking-wide text-ink-subtle" }, "Signed in as"),
+        h("div", { class: "mt-0.5 text-sm font-semibold text-ink" }, userName.value),
+        userEmail.value
+          ? h("div", { class: "text-[13px] text-ink-muted truncate max-w-[220px]" }, userEmail.value)
+          : null,
+      ]),
+  },
+  { type: "divider", key: "d1" },
+  { label: "Sign out", key: "logout" },
+]);
+
+const onAccountSelect = (key) => {
+  if (key === "logout") logout();
+};
 
 const logout = async () => {
   try {
-    // Optionally, make an API call to logout on the server
-    await axios.post(
-      "/api/logout",
-      {},
-      {
-        headers: {
-          Authorization: `Bearer ${localStorage.getItem("token")}`,
-        },
-      }
-    );
-  } catch (error) {
-    console.error("Error logging out:", error);
+    await axios.post("/api/logout");
+  } catch {
+    // Signing out locally is enough if the server call fails.
   } finally {
-    // Clear the token from local storage
-    localStorage.removeItem("token");
-    localStorage.removeItem("name");
+    ["token", "name", "email"].forEach((k) => localStorage.removeItem(k));
     userName.value = null;
+    message.success("You've signed out.");
     navigateTo("/");
   }
 };
 </script>
-
-<style scoped>
-.rotate-180 {
-  transform: rotate(180deg);
-}
-.rotate-0 {
-  transform: rotate(0deg);
-}
-.transition-transform {
-  transition-property: transform;
-}
-.duration-300 {
-  transition-duration: 300ms;
-}
-</style>
