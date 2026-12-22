@@ -2,7 +2,8 @@
 // Vue site already uses. Every query is scoped to the signed-in user.
 import { Hono, type Context } from "hono";
 import { DUMMY_HASH, authenticate, hashPassword, issueToken, verifyPassword, type AuthUser } from "./auth";
-import { AiError, askAboutIdea, generateIdea, type IdeaRow } from "./ai";
+import { AiError, askAboutIdea, generateIdea, generateImage, reviewIdea, type IdeaForReview, type Review } from "./ai";
+import { compute, legacyEconomics, sanitizeEconomics, type Economics } from "./economics";
 
 type AppEnv = { Bindings: Env; Variables: { user: AuthUser } };
 type Ctx = Context<AppEnv>;
@@ -89,6 +90,17 @@ app.post("/api/login", async (c) => {
   if (!user || !ok) return fail(c, "Unauthorised.", 401);
   const token = await issueToken(c.env.DB, user.id);
   return c.json({ success: true, data: { token, name: user.name }, message: "User login successfully." });
+});
+
+// Concept images. Public so <img> tags can load them; the key is a random UUID per image.
+app.get("/api/images/:key", async (c) => {
+  const image = await c.env.DB.prepare("SELECT content_type, data FROM idea_images WHERE public_key = ?")
+    .bind(c.req.param("key"))
+    .first<{ content_type: string; data: ArrayBuffer | number[] }>();
+  if (!image) return fail(c, "Not found.", 404);
+  return new Response(new Uint8Array(image.data), {
+    headers: { "Content-Type": image.content_type, "Cache-Control": "public, max-age=31536000, immutable" },
+  });
 });
 
 // ---------- everything below needs a valid token ----------
@@ -207,6 +219,67 @@ app.put("/api/products/:id", async (c) => {
 
 // ---------- AI ----------
 
+type IdeaDbRow = {
+  id: number;
+  user_id: number;
+  brand_id: number | null;
+  product_name: string;
+  category: string;
+  description: string;
+  unique_selling_point: string;
+  target_market: string;
+  estimated_cost: number;
+  estimated_selling_price: number;
+  estimated_units_sold_per_month: number;
+  image_prompt: string | null;
+  search_keywords: string | null;
+  economics: string | null;
+  review: string | null;
+  done_steps: string;
+  created_at: string;
+  brand_name: string;
+  image_key: string | null;
+};
+
+const IDEA_SELECT = `SELECT ideas.*, COALESCE(brands.name, '-') AS brand_name, idea_images.public_key AS image_key
+  FROM generated_product_ideas AS ideas
+  LEFT JOIN brands ON brands.id = ideas.brand_id
+  LEFT JOIN idea_images ON idea_images.idea_id = ideas.id`;
+
+function parseJson<T>(value: string | null): T | null {
+  if (!value) return null;
+  try {
+    return JSON.parse(value) as T;
+  } catch {
+    return null;
+  }
+}
+
+function economicsOf(row: IdeaDbRow): Economics {
+  return (
+    sanitizeEconomics(parseJson(row.economics)) ?? legacyEconomics(row.estimated_cost, row.estimated_selling_price)
+  );
+}
+
+function forReview(row: IdeaDbRow): IdeaForReview {
+  return { ...row, economics: economicsOf(row) };
+}
+
+async function ownedIdea(c: Ctx): Promise<IdeaDbRow | null> {
+  const ideaId = id(c.req.param("id"));
+  return ideaId
+    ? await c.env.DB.prepare(`${IDEA_SELECT} WHERE ideas.id = ? AND ideas.user_id = ?`)
+        .bind(ideaId, c.var.user.id)
+        .first<IdeaDbRow>()
+    : null;
+}
+
+/** The single numbers kept on the row, so History can sort and show them without parsing JSON. */
+function summaryNumbers(e: Economics) {
+  const r = compute(e);
+  return [r.unitCost, e.price, r.unitsPerMonth] as const;
+}
+
 app.post("/api/prompt", async (c) => {
   const userId = c.var.user.id;
   const b = await body(c);
@@ -242,42 +315,124 @@ app.post("/api/prompt", async (c) => {
   if ((used ?? 0) >= max) return fail(c, `You've reached the limit of ${max} ideas a day. Please try again tomorrow.`, 429);
 
   const idea = await generateIdea(c.env, { category, userPrompt, brand, products });
-  await c.env.DB.prepare(
+  const saved = await c.env.DB.prepare(
     `INSERT INTO generated_product_ideas (user_id, brand_id, product_name, category, description,
        unique_selling_point, target_market, estimated_cost, estimated_selling_price,
-       estimated_units_sold_per_month, feasibility_score)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       estimated_units_sold_per_month, image_prompt, search_keywords, economics)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
   )
     .bind(
       userId,
       brand?.id ?? null,
       idea.productName,
       category,
-      idea.description,
+      idea.pitch,
       idea.uniqueSellingPoint,
       idea.targetMarket,
-      idea.estimatedCost,
-      idea.estimatedSellingPrice,
-      idea.estimatedUnitsSoldPerMonth,
-      6 + Math.floor(Math.random() * 5), // 6–10, as before
+      ...summaryNumbers(idea.economics),
+      idea.imagePrompt,
+      idea.searchKeywords,
+      JSON.stringify(idea.economics),
     )
-    .run();
+    .first<{ id: number }>();
 
+  return c.json({ id: saved!.id, productName: idea.productName });
+});
+
+// One idea with everything the detail page needs.
+app.get("/api/generated-product-ideas/:id", async (c) => {
+  const row = await ownedIdea(c);
+  if (!row) return fail(c, "Idea not found.", 404);
+  const { results: messages } = await c.env.DB.prepare(
+    "SELECT id, question, answer, created_at FROM ai_message_logs WHERE generated_product_idea_id = ? ORDER BY created_at, id",
+  )
+    .bind(row.id)
+    .all();
   return c.json({
-    fullResponse: idea.summary,
-    shortResponse: idea.shortDescription,
-    targetMarket: idea.targetMarket,
-    productName: idea.productName,
-    uniqueSellingPoint: idea.uniqueSellingPoint,
-    estimatedCost: idea.estimatedCost.toFixed(2),
-    estimatedSellingPrice: idea.estimatedSellingPrice.toFixed(2),
-    estimatedUnitsSoldPerMonth: idea.estimatedUnitsSoldPerMonth,
-    description: idea.description,
+    id: row.id,
+    productName: row.product_name,
+    category: row.category,
+    brandName: row.brand_name,
+    pitch: row.description,
+    targetMarket: row.target_market,
+    uniqueSellingPoint: row.unique_selling_point,
+    searchKeywords: row.search_keywords || row.product_name,
+    hasImagePrompt: !!row.image_prompt,
+    imageUrl: row.image_key ? `/api/images/${row.image_key}` : null,
+    economics: economicsOf(row),
+    review: parseJson<Review>(row.review),
+    doneSteps: parseJson<number[]>(row.done_steps) ?? [],
+    messages,
+    createdAt: row.created_at,
   });
 });
 
-const IDEA_SELECT = `SELECT ideas.*, COALESCE(brands.name, '-') AS brand_name
-  FROM generated_product_ideas AS ideas LEFT JOIN brands ON brands.id = ideas.brand_id`;
+// Saves the user's edits to the calculator.
+app.put("/api/generated-product-ideas/:id/economics", async (c) => {
+  const row = await ownedIdea(c);
+  if (!row) return fail(c, "Idea not found.", 404);
+  const economics = sanitizeEconomics((await body(c)).economics);
+  if (!economics) return fail(c, "Some of the numbers aren't valid. Please check them and try again.", 422);
+  await c.env.DB.prepare(
+    `UPDATE generated_product_ideas SET economics = ?, estimated_cost = ?, estimated_selling_price = ?,
+       estimated_units_sold_per_month = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?`,
+  )
+    .bind(JSON.stringify(economics), ...summaryNumbers(economics), row.id)
+    .run();
+  return c.json({ success: true, results: compute(economics) });
+});
+
+// The second AI call: risks, stop signals, scorecard and test plan. Runs once per idea.
+app.post("/api/generated-product-ideas/:id/review", async (c) => {
+  const row = await ownedIdea(c);
+  if (!row) return fail(c, "Idea not found.", 404);
+  const existing = parseJson<Review>(row.review);
+  const idea = forReview(row);
+  const basedOn = JSON.stringify(idea.economics);
+  // A review is only redone when asked, and only if the numbers changed since the last one.
+  if (existing && (c.req.query("refresh") !== "1" || existing.basedOn === basedOn)) {
+    return c.json({ review: existing, doneSteps: parseJson<number[]>(row.done_steps) ?? [] });
+  }
+  const review = { ...(await reviewIdea(c.env, idea)), basedOn };
+  // A new review brings a new test plan, so progress starts again.
+  await c.env.DB.prepare("UPDATE generated_product_ideas SET review = ?, done_steps = '[]' WHERE id = ?")
+    .bind(JSON.stringify(review), row.id)
+    .run();
+  return c.json({ review, doneSteps: [] });
+});
+
+app.put("/api/generated-product-ideas/:id/progress", async (c) => {
+  const row = await ownedIdea(c);
+  if (!row) return fail(c, "Idea not found.", 404);
+  const raw = (await body(c)).doneSteps;
+  const doneSteps = Array.isArray(raw)
+    ? [...new Set(raw.filter((n): n is number => Number.isInteger(n) && n >= 0 && n < 10))].sort()
+    : null;
+  if (!doneSteps) return fail(c, "Invalid progress.", 422);
+  await c.env.DB.prepare("UPDATE generated_product_ideas SET done_steps = ? WHERE id = ?")
+    .bind(JSON.stringify(doneSteps), row.id)
+    .run();
+  return c.json({ doneSteps });
+});
+
+// Creates the concept image once, then serves it from the database.
+app.post("/api/generated-product-ideas/:id/image", async (c) => {
+  const row = await ownedIdea(c);
+  if (!row) return fail(c, "Idea not found.", 404);
+  if (row.image_key) return c.json({ imageUrl: `/api/images/${row.image_key}` });
+  const image = await generateImage(c.env, row.image_prompt || `${row.product_name}, ${row.target_market}`);
+  const key = crypto.randomUUID();
+  await c.env.DB.prepare(
+    "INSERT OR IGNORE INTO idea_images (idea_id, public_key, content_type, data) VALUES (?, ?, 'image/jpeg', ?)",
+  )
+    .bind(row.id, key, image)
+    .run();
+  // If two requests raced, keep whichever image was saved first.
+  const saved = await c.env.DB.prepare("SELECT public_key FROM idea_images WHERE idea_id = ?")
+    .bind(row.id)
+    .first<string>("public_key");
+  return c.json({ imageUrl: `/api/images/${saved ?? key}` });
+});
 
 app.post("/api/ask-ai", async (c) => {
   const userId = c.var.user.id;
@@ -288,7 +443,7 @@ app.post("/api/ask-ai", async (c) => {
   const idea = ideaId
     ? await c.env.DB.prepare(`${IDEA_SELECT} WHERE ideas.id = ? AND ideas.user_id = ?`)
         .bind(ideaId, userId)
-        .first<IdeaRow & { id: number }>()
+        .first<IdeaDbRow>()
     : null;
   if (!idea) return fail(c, "Idea not found.", 404);
 
@@ -302,35 +457,56 @@ app.post("/api/ask-ai", async (c) => {
     .first<number>("n");
   if ((used ?? 0) >= max) return fail(c, `You've reached the limit of ${max} questions a day. Please try again tomorrow.`, 429);
 
-  const answer = await askAboutIdea(c.env, idea, question);
-  await c.env.DB.prepare("INSERT INTO ai_message_logs (generated_product_idea_id, question, answer) VALUES (?, ?, ?)")
+  const { results: recent } = await c.env.DB.prepare(
+    "SELECT question, answer FROM ai_message_logs WHERE generated_product_idea_id = ? ORDER BY created_at DESC, id DESC LIMIT 6",
+  )
+    .bind(idea.id)
+    .all<{ question: string; answer: string }>();
+  const answer = await askAboutIdea(c.env, forReview(idea), parseJson<Review>(idea.review), recent.reverse(), question);
+  const log = await c.env.DB.prepare(
+    "INSERT INTO ai_message_logs (generated_product_idea_id, question, answer) VALUES (?, ?, ?) RETURNING id, question, answer, created_at",
+  )
     .bind(idea.id, question, answer)
-    .run();
-  return c.json({ response: answer });
+    .first();
+  return c.json({ response: answer, message: log });
 });
 
 // ---------- history ----------
 
 app.get("/api/generated-product-ideas", async (c) => {
-  const { results } = await c.env.DB.prepare(`${IDEA_SELECT} WHERE ideas.user_id = ? ORDER BY ideas.created_at DESC, ideas.id DESC`)
+  const { results } = await c.env.DB.prepare(
+    `${IDEA_SELECT} WHERE ideas.user_id = ? ORDER BY ideas.created_at DESC, ideas.id DESC`,
+  )
     .bind(c.var.user.id)
-    .all<IdeaRow>();
-  // Costs and prices stay numbers: the history table formats them with toFixed().
-  return c.json(results);
+    .all<IdeaDbRow>();
+  return c.json(
+    results.map((row) => {
+      const e = economicsOf(row);
+      const r = compute(e);
+      return {
+        id: row.id,
+        product_name: row.product_name,
+        category: row.category,
+        brand_name: row.brand_name,
+        price: e.price,
+        unit_cost: r.unitCost,
+        margin_percent: r.marginPercent,
+        reviewed: !!row.review,
+        done_steps: (parseJson<number[]>(row.done_steps) ?? []).length,
+        total_steps: parseJson<Review>(row.review)?.testSteps.length ?? 0,
+        created_at: row.created_at,
+      };
+    }),
+  );
 });
 
 app.get("/api/generated-product-ideas/:id/ai-message-logs", async (c) => {
-  const ideaId = id(c.req.param("id"));
-  const owned = ideaId
-    ? await c.env.DB.prepare("SELECT id FROM generated_product_ideas WHERE id = ? AND user_id = ?")
-        .bind(ideaId, c.var.user.id)
-        .first()
-    : null;
-  if (!owned) return fail(c, "Idea not found.", 404);
+  const row = await ownedIdea(c);
+  if (!row) return fail(c, "Idea not found.", 404);
   const { results } = await c.env.DB.prepare(
     "SELECT id, question, answer, generated_product_idea_id, created_at FROM ai_message_logs WHERE generated_product_idea_id = ? ORDER BY created_at, id",
   )
-    .bind(ideaId)
+    .bind(row.id)
     .all();
   return c.json(results);
 });

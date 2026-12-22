@@ -1,11 +1,10 @@
 <template>
   <div class="mx-auto w-full max-w-[640px] py-10 md:py-14">
-    <template v-if="!fullPromptResponse">
-      <n-spin :show="loading" size="large">
+    <n-spin :show="loading" size="large">
         <template #description>
           <div class="text-center">
             <div class="text-sm font-medium text-ink">Generating your idea…</div>
-            <div class="text-[13px] text-ink-muted">This usually takes a few seconds.</div>
+            <div class="text-[13px] text-ink-muted">This usually takes about 10 seconds.</div>
           </div>
         </template>
 
@@ -15,7 +14,8 @@
           Generate a product idea
         </h1>
         <p class="mt-1 mb-8 text-[15px] text-ink-muted">
-          Describe it in a sentence or two. innoBAT.ai fills in the rest.
+          Describe it in a sentence or two. You'll get the concept, its costs and profit, what could
+          go wrong and how to test it cheaply.
         </p>
 
         <div class="flex items-start gap-4 py-1">
@@ -99,11 +99,7 @@
               : "Add a description and choose a category to continue."
           }}
         </div>
-      </n-spin>
-    </template>
-    <template v-else>
-      <FinalResponse :response="aiResponse" :imageUrl="pollinationUrl" @reset="reset" />
-    </template>
+    </n-spin>
   </div>
 
   <n-modal v-model:show="modalVisible">
@@ -125,11 +121,11 @@ import {
   NCollapseTransition,
   NSpin,
 } from "naive-ui";
+import { useRouter } from "vue-router";
 import axios, { errorMessage } from "@/utils/axios.js";
 import { message } from "@/utils/notify";
 import CreateNewBrandModal from "./CreateNewBrandModal.vue";
 import BrandProductsInfo from "./BrandProductsInfo.vue";
-import FinalResponse from "./FinalResponse.vue";
 
 const loading = ref(false);
 
@@ -168,9 +164,6 @@ const canGenerate = computed(() => {
   return useBrandProfile.value ? basics && hasBrand.value : basics;
 });
 
-const pollinationUrl = computed(
-  () => "https://image.pollinations.ai/prompt/" + encodeURIComponent(shortPromptResponse.value)
-);
 
 const modalVisible = ref(false);
 const showModal = () => {
@@ -224,18 +217,7 @@ async function handleCreateBrandSuccess(brandId) {
   }
 }
 
-const fullPromptResponse = ref("");
-const shortPromptResponse = ref("");
-
-const aiResponse = ref({
-  description: "",
-  estimatedCost: 0,
-  estimatedSellingPrice: 0,
-  estimatedUnitsSoldPerMonth: 0,
-  productName: "",
-  targetMarket: "",
-  uniqueSellingPoint: "",
-});
+const router = useRouter();
 
 async function handleGenerateIdea() {
   if (loading.value || !canGenerate.value) return;
@@ -247,30 +229,10 @@ async function handleGenerateIdea() {
       userPrompt: userPrompt.value.trim(),
       brandProducts: brandProducts.value,
     });
-
-    aiResponse.value = {
-      description: response.data.description,
-      estimatedCost: response.data.estimatedCost,
-      estimatedSellingPrice: response.data.estimatedSellingPrice,
-      estimatedUnitsSoldPerMonth: response.data.estimatedUnitsSoldPerMonth,
-      productName: response.data.productName,
-      targetMarket: response.data.targetMarket,
-      uniqueSellingPoint: response.data.uniqueSellingPoint,
-    };
-    shortPromptResponse.value = response.data.shortResponse;
-    fullPromptResponse.value = response.data.fullResponse;
-    window.scrollTo({ top: 0 });
+    router.push(`/ideas/${response.data.id}`);
   } catch (error) {
     message.error(errorMessage(error));
-  } finally {
     loading.value = false;
   }
-}
-
-// Back to the form, keeping the brief so it can be tweaked and run again.
-function reset() {
-  fullPromptResponse.value = "";
-  shortPromptResponse.value = "";
-  window.scrollTo({ top: 0 });
 }
 </script>

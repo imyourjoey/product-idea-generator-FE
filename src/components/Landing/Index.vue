@@ -14,12 +14,12 @@
       <h1
         class="text-[2.25rem] md:text-[2.5rem] lg:text-5xl font-semibold leading-[1.08] tracking-[-0.025em] text-ink"
       >
-        Turn a one-line brief into a full product concept
+        Find out if a product idea is worth building
       </h1>
       <p class="mt-4 text-[17px] leading-7 text-ink-muted">
-        Describe what you want to build and pick a category. innoBAT.ai returns
-        a name, selling point, target market, pricing estimates and a concept
-        image in seconds.
+        Describe it in a line. innoBAT.ai drafts the concept, a cost and profit
+        model you can edit, the risks most likely to sink it and the cheapest
+        tests to run before you spend real money.
       </p>
 
       <div class="mt-6 flex flex-wrap gap-3">

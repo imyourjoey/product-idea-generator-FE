@@ -5,6 +5,7 @@ import Register from "@/components/Auth/Register.vue";
 import Landing from "@/components/Landing/Index.vue";
 import GenerateProduct from "@/components/GenerateProduct/Index.vue";
 import ProductIdeaHistory from "@/components/GenerateProduct/ProductIdeaHistory.vue";
+import IdeaDetail from "@/components/Idea/IdeaDetail.vue";
 
 const routes = [
   { path: "/", name: "Landing", component: Landing },
@@ -12,6 +13,7 @@ const routes = [
   { path: "/register", name: "Register", component: Register, meta: { title: "Create account" } },
   { path: "/product-gen", name: "Generate Product", component: GenerateProduct, meta: { title: "Generate" } },
   { path: "/history", name: "History", component: ProductIdeaHistory, meta: { title: "Idea history" } },
+  { path: "/ideas/:id(\\d+)", name: "Idea", component: IdeaDetail, meta: { title: "Idea" } },
   { path: "/:pathMatch(.*)*", redirect: "/" },
 ];
 
@@ -26,7 +28,7 @@ router.beforeEach((to, from, next) => {
 
   if ((to.name == "Login" || to.name == "Register") && token) {
     next({ name: "Generate Product" });
-  } else if ((to.name == "Generate Product" || to.name == "History") && !token) {
+  } else if (["Generate Product", "History", "Idea"].includes(to.name) && !token) {
     next({ name: "Login" });
   } else {
     next();

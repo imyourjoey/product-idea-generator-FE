@@ -22,7 +22,7 @@
             :to="link.to"
             class="px-2.5 sm:px-3 py-1.5 rounded-lg text-[13px] sm:text-sm transition-colors"
             :class="
-              route.path === link.to
+              (route.path === link.to || (link.to === '/history' && route.path.startsWith('/ideas/')))
                 ? 'text-ink font-medium bg-black/[0.05]'
                 : 'text-ink-muted hover:text-ink'
             "
