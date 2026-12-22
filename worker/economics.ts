@@ -98,7 +98,10 @@ const LEVELS: Level[] = ["low", "medium", "high"];
 const MAX_MONEY = 10_000_000;
 
 export function num(value: unknown, max = MAX_MONEY): number | null {
-  const n = typeof value === "number" ? value : Number(String(value ?? "").replace(/[^0-9.]/g, ""));
+  // Missing or blank is "no value", never 0: a dropped input must not become a free product.
+  const cleaned = typeof value === "string" ? value.replace(/[^0-9.-]/g, "") : value;
+  if (typeof cleaned !== "number" && !cleaned) return null;
+  const n = Number(cleaned);
   return Number.isFinite(n) && n >= 0 && n <= max ? round2(n) : null;
 }
 
